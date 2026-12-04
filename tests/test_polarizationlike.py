@@ -115,6 +115,49 @@ def test_polarizationlike_nan_safety_zero_counts(mock_prsp_file):
     assert np.isfinite(log_like)
 
 
+def test_polarizationlike_nan_safety_zero_model_counts(mock_prsp_file):
+    """get_log_like() should not return NaN when model_counts is zero or negative."""
+
+    class ZeroObservation(MockObservation):
+        def __init__(self):
+            super().__init__()
+            self.counts = np.array([0, 0])
+
+    class ZeroBackground(MockBackground):
+        def __init__(self):
+            super().__init__()
+            self.counts = np.array([0, 0])
+            self.count_errors = np.array([0.0, 0.0])
+
+    obs = ZeroObservation()
+    bkg = ZeroBackground()
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+    plugin = PolarizationLike("test_pol", obs, bkg, rsp)
+
+    po = Powerlaw()
+    pol = LinearPolarization(degree=0.0, angle=0.0)
+    src = PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol)
+    plugin.set_model(Model(src))
+    plugin._exposure = 0.0
+
+    # obs == 0 and model_counts == 0 -> finite (0.0), not NaN
+    log_like = plugin.get_log_like()
+    assert np.isfinite(log_like)
+    assert log_like == pytest.approx(0.0)
+
+    # obs > 0 and model_counts == 0 -> -inf, not NaN
+    plugin._current_observed_counts = np.array([10, 0])
+    assert plugin.get_log_like() == -np.inf
+
+    # model_counts < 0 -> -inf, not NaN
+    plugin._current_background_counts = np.array([-1.0, 0.0])
+    assert plugin.get_log_like() == -np.inf
+
+    # non-finite model_counts -> -inf, not NaN
+    plugin._current_background_counts = np.array([np.nan, 0.0])
+    assert plugin.get_log_like() == -np.inf
+
+
 def test_polarizationlike_display(mock_prsp_file):
     """Verify that display() returns a valid Matplotlib Figure object."""
     obs = MockObservation()
