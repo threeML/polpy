@@ -92,6 +92,35 @@ def test_polarizationlike_model_setting_and_likelihood(mock_prsp_file):
     assert np.isfinite(log_like)
 
 
+def test_polarizationlike_fixed_polarization_parameters(mock_prsp_file):
+    """set_model() should bind fixed degree/angle parameters as well as free ones."""
+    obs = MockObservation()
+    bkg = MockBackground()
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+    plugin = PolarizationLike("test_pol", obs, bkg, rsp)
+
+    po = Powerlaw()
+    pol = LinearPolarization(degree=30.0, angle=45.0)
+    pol.degree.fix = True
+    pol.angle.fix = True
+    src = PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol)
+
+    plugin.set_model(Model(src))
+
+    assert plugin._pol_degree is pol.degree
+    assert plugin._pol_angle is pol.angle
+    assert plugin._pol_degree.value == 30.0
+    assert plugin._pol_angle.value == 45.0
+    assert np.isfinite(plugin.get_log_like())
+
+    # Mixed: one fixed, one free
+    pol.angle.fix = False
+    plugin.set_model(Model(src))
+    assert plugin._pol_degree is pol.degree
+    assert plugin._pol_angle is pol.angle
+    assert np.isfinite(plugin.get_log_like())
+
+
 def test_polarizationlike_nan_safety_zero_counts(mock_prsp_file):
     """get_log_like() should stay finite via np.nansum even with zero observed
     counts in a bin (log(0/model) term would otherwise be -inf)."""

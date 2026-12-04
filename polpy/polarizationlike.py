@@ -150,6 +150,9 @@ class PolarizationLike(PluginPrototype):
         if likelihood_model_instance is None:
             return
 
+        self._pol_degree = None
+        self._pol_angle = None
+
         for k, v in likelihood_model_instance.free_parameters.items():
 
             if "polarization.degree" in k:
@@ -157,6 +160,16 @@ class PolarizationLike(PluginPrototype):
 
             if "polarization.angle" in k:
                 self._pol_angle = v
+
+        # Fall back to all parameters (including fixed ones) if either was not free
+        if self._pol_degree is None or self._pol_angle is None:
+            for k, v in likelihood_model_instance.parameters.items():
+
+                if self._pol_degree is None and "polarization.degree" in k:
+                    self._pol_degree = v
+
+                if self._pol_angle is None and "polarization.angle" in k:
+                    self._pol_angle = v
 
         # assign  the model
         self._likelihood_model = likelihood_model_instance
