@@ -191,8 +191,7 @@ class PolarizationLike(PluginPrototype):
 
         model_counts = self._get_model_counts()
 
-        model_counts += self._current_background_counts
-        model_counts *= self._scale
+        model_counts += self._current_background_counts * self._scale
 
         if np.any(model_counts < 0) or not np.all(np.isfinite(model_counts)):
             return -np.inf
