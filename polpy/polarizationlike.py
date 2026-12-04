@@ -85,17 +85,9 @@ class PolarizationLike(PluginPrototype):
         self._current_background_count_errors = self._background_count_errors
 
         # we can either attach or build a response
-        assert isinstance(response, str) or isinstance(
-            response, PolResponse
-        ), "The response must be a file name or a PolarResponse"
+        assert isinstance(response, PolResponse), "The response must be a PolResponse"
 
-        if isinstance(response, PolResponse):
-
-            self._response = response
-
-        else:
-
-            self._response = PolResponse(response)
+        self._response = response
 
         # we also make sure the lengths match up here
         assert self._response.n_scattering_bins == len(
