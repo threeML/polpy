@@ -1,33 +1,34 @@
-import numba as nb
+import os
+
 import numpy as np
 from astropy.io import fits
+from threeML.io.logging import setup_logger
 
-from scipy.optimize import curve_fit
+logger = setup_logger(__name__)
 
 
-@nb.njit(fastmath=True)
-def harmonic(x, const, ampl1, phi1, ampl2, phi2):
-    """Define the 2nd degree harmonic function to interpolate response across PAs for given
-    azimuthal bin.
+def trunc_second_Fourier(PA):
+    """Return the linear-polarization basis [1, cos 2psi, sin 2psi] for PA in degrees.
 
+    The response is linear in the Stokes parameters, so it is 180-degree periodic.
+    The returned array has shape (..., 3). The coefficients are found by least squares
+    against the sampled templates; see PolResponse._interpolate_rsp.
     """
-
-    x = np.deg2rad(x)
-    y = const + ampl1 * np.sin(x + phi1) + ampl2 * np.sin(2 * x + phi2)
-
-    return y
+    PA = np.deg2rad(PA)
+    return np.stack([np.ones_like(PA), np.cos(2 * PA), np.sin(2 * PA)], axis=-1)
 
 
 class PolResponse(object):
+    """Polarisation response R(psi, PF) for one instrument, linear in PF."""
 
     def __init__(self, response_file, pa_offset):
         """
         Construct the polarisation response from the mission specific polarisation response file.
 
         :param response_file: Polarisation response file in the defined format (.prsp)
-        :param pa_offset: Offset to be subtracted to convert templates from ILTP to IAU
+        :param pa_offset: Offset in degrees subtracted from the input PA (ILTP) to convert
+            templates to IAU. The PA grid is mapped to [0, 180) as (180 + PA - pa_offset) % 180.
         """
-        print(response_file)
         self._rsp_file = response_file
 
         # read and extract necessary arrays from the response file
@@ -59,71 +60,66 @@ class PolResponse(object):
         self.pol_matrix = self.pol_matrix[:, sorted_indices, :]
         self.pol_matrix = self.pol_matrix.transpose()  # shape: (N_E, N_PA, N_SA)
 
+        # get the shape
+        self.nE, self.nPA, self.nSA = self.pol_matrix.shape
+
+        logger.info(
+            "Loaded polarisation response %s (pa_offset=%g deg): nE=%d, nPA=%d, nSA=%d",
+            os.path.abspath(response_file),
+            pa_offset,
+            self.nE,
+            self.nPA,
+            self.nSA,
+        )
+
         # read the unpol matrix
         self.unpol_matrix = rspHDU["SPECRESP UNPOLMATRIX"].data
         self.unpol_matrix = self.unpol_matrix.transpose()  # Shape: (N_E, N_SA)
 
         # pre interpolate the response for fitting
-        # define params array (to be filled with tuples)
-        self.fit_params = np.empty(self.unpol_matrix.shape, object)
         self._interpolate_rsp()
 
     def _interpolate_rsp(self):
+        """Fit the polarized templates in the basis [1, cos 2psi, sin 2psi].
+
+        Duplicate PA angles (mod 180) are dropped first. The result is stored in
+        ``self.fourier_coeff`` with shape (3, N_E, N_SA).
         """
-        Builds the interpolator for the response. This loops over all energies and each azimuthal bin
-        to fit the 2nd degree harmonic function. The output is the best fit params which can be used to get
-        response for any PA.
 
-        """
+        # remove duplicate PAs if they exist
+        PA, good = np.unique(np.round(self.pol_ang, 6) % 180, return_index=True)
 
-        # fit the harmonics to the response and ready the interpolator
-        # loop over energies
-        for i in range(self.pol_matrix.shape[0]):
-            # loop over scattering angles
-            for j in range(self.pol_matrix.shape[2]):
-                # get the counts as func of PA for this az bin
-                counts = self.pol_matrix[i, :, j]
+        if PA.size < self.pol_ang.size:
+            self.pol_matrix = self.pol_matrix[:, good, :]
 
-                # get the init params
-                const = counts.mean()
-                ampl = counts.max() - counts.min()
-                phi = np.pi
+            # update the PA shape
+            self.nPA = PA.size
 
-                # fit
-                popt, pcov = curve_fit(
-                    harmonic, self.pol_ang, counts, p0=[const, ampl, phi, ampl, phi]
-                )
-
-                # fill the params array
-                self.fit_params[i, j] = tuple(popt)
-
-        # add one more dimention
-        fit_pamas_3d = np.array(self.fit_params.tolist())
-
-        # unpack along last axis
-        self.const = fit_pamas_3d[..., 0]
-        self.ampl1 = fit_pamas_3d[..., 1]
-        self.phi1 = fit_pamas_3d[..., 2]
-        self.ampl2 = fit_pamas_3d[..., 3]
-        self.phi2 = fit_pamas_3d[..., 4]
+        # solve a linear lst sq fit and get the coeffs.
+        self.fourier_coeff, _, _, _ = np.linalg.lstsq(
+            trunc_second_Fourier(PA),
+            self.pol_matrix.transpose(1, 0, 2).reshape(PA.size, -1),
+            rcond=None,
+        )
+        self.fourier_coeff = self.fourier_coeff.reshape(3, self.nE, self.nSA)
 
     def evaluate_grid_point(self, pol_ang_val, pol_deg_val):
-        """
-        Evaluate the response at the given polarization angle and degree.
+        """Evaluate the response at a polarization angle and degree.
 
-        pol_ang: The polarization angle to evaluate at.
-        pol_deg: The polarization fraction to evaluate at.
+        :param pol_ang_val: PA in degrees, after the offset applied in __init__.
+        :param pol_deg_val: Polarization fraction in percent.
+        :return: Response of shape (N_E, N_SA):
+            PF/100 * model(PA) + (1 - PF/100) * unpolarized matrix.
         """
 
         # return the interpolated value at given pol_ang
-        pol_matrix_val = harmonic(
-            pol_ang_val, self.const, self.ampl1, self.phi1, self.ampl2, self.phi2
+        pol_matrix = np.tensordot(
+            trunc_second_Fourier(pol_ang_val), self.fourier_coeff, axes=1
         )
 
         # compute at the given pol degree
         interp_rsp = (
-            pol_deg_val / 100 * pol_matrix_val
-            + (1 - pol_deg_val / 100) * self.unpol_matrix
+            pol_deg_val / 100 * pol_matrix + (1 - pol_deg_val / 100) * self.unpol_matrix
         )
 
         return interp_rsp

@@ -39,8 +39,6 @@ _ensure_importable_pymultinest()
 # Importing threeML first, once, here avoids that ordering hazard.
 import threeML  # noqa: F401, E402
 
-from polpy.polresponse import harmonic  # noqa: E402
-
 
 @pytest.fixture
 def mock_pevt_file(tmp_path):
@@ -78,11 +76,14 @@ def mock_pevt_file(tmp_path):
     return str(file_path)
 
 
-@pytest.fixture
-def mock_prsp_file(tmp_path):
-    """Generates a synthetic .prsp response file for PolResponse."""
-    file_path = tmp_path / "mock_response.prsp"
+def mock_pa_model(pa_deg):
+    """Ground-truth PA dependence of the synthetic response, linear in
+    [1, cos 2psi, sin 2psi] as required for a linear-polarization response."""
+    pa_rad = np.deg2rad(2.0 * np.asarray(pa_deg, dtype=float))
+    return 100.0 + 10.0 * np.cos(pa_rad) + 5.0 * np.sin(pa_rad)
 
+
+def _write_mock_prsp(file_path, pa_in):
     primary_hdu = fits.PrimaryHDU()
 
     # INEBOUNDS extension
@@ -99,26 +100,20 @@ def mock_prsp_file(tmp_path):
     ]
     sa_hdu = fits.BinTableHDU.from_columns(sa_cols, name="SABOUNDS")
 
-    # INPAVALS extension. _interpolate_rsp() fits a 5-parameter harmonic model
-    # per (energy, scattering-bin) cell via curve_fit, which requires at least
-    # 5 PA points to not be underdetermined.
-    pa_in = np.array([0.0, 36.0, 72.0, 108.0, 144.0])
+    # INPAVALS extension
     pa_cols = [
-        fits.Column(name="PA_IN", format="E", array=pa_in),
+        fits.Column(name="PA_IN", format="E", array=np.asarray(pa_in, dtype=float)),
     ]
     pa_hdu = fits.BinTableHDU.from_columns(pa_cols, name="INPAVALS")
 
-    # SPECRESP POLMATRIX (N_SA=2, N_PA=5, N_E=2) -- PolResponse.__init__ transposes
-    # this to (N_E, N_PA, N_SA). Values follow the harmonic model itself (with a
-    # touch of per-PA variation) so the least-squares fit has a real, non-degenerate
-    # solution rather than fitting noise.
-    _true_harmonic = harmonic(
-        pa_in, const=100.0, ampl1=10.0, phi1=0.3, ampl2=5.0, phi2=1.1
-    )
+    # SPECRESP POLMATRIX (N_SA=2, N_PA, N_E=2) -- PolResponse.__init__ transposes
+    # this to (N_E, N_PA, N_SA). Values follow the exact [1, cos 2psi, sin 2psi]
+    # model, with a per-energy scaling, so the least-squares fit is exact.
+    truth = mock_pa_model(pa_in)
     pol_matrix_data = np.stack(
         [
-            np.stack([_true_harmonic, _true_harmonic + 20.0], axis=-1),
-            np.stack([_true_harmonic * 0.95, (_true_harmonic + 20.0) * 0.95], axis=-1),
+            np.stack([truth, truth + 20.0], axis=-1),
+            np.stack([truth * 0.95, (truth + 20.0) * 0.95], axis=-1),
         ],
         axis=0,
     ).astype(np.float32)
@@ -133,3 +128,22 @@ def mock_prsp_file(tmp_path):
     )
     hdul.writeto(file_path)
     return str(file_path)
+
+
+@pytest.fixture
+def mock_prsp_factory(tmp_path):
+    """Returns a callable that writes a synthetic .prsp file for a given list of
+    input PAs (degrees) and returns its path."""
+    counter = {"n": 0}
+
+    def _make(pa_in=(0.0, 36.0, 72.0, 108.0, 144.0)):
+        counter["n"] += 1
+        return _write_mock_prsp(tmp_path / f"mock_response_{counter['n']}.prsp", pa_in)
+
+    return _make
+
+
+@pytest.fixture
+def mock_prsp_file(mock_prsp_factory):
+    """Synthetic .prsp response file with 5 PA points (2 energies, 2 SA bins)."""
+    return mock_prsp_factory()

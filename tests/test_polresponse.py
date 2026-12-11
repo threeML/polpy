@@ -1,28 +1,28 @@
 import numpy as np
+import pytest
 
-from polpy.polresponse import PolResponse, harmonic
+from polpy.polresponse import PolResponse, trunc_second_Fourier
 
 
-def test_harmonic_function():
-    """Verify standard response harmonic function behavior and periodicity."""
-    x = np.array([0.0, 90.0, 180.0, 360.0])
-    # Evaluating harmonic: const + ampl1*sin(x + phi1) + ampl2*sin(2x + phi2)
-    res = harmonic(x, const=10.0, ampl1=2.0, phi1=0.0, ampl2=1.0, phi2=0.0)
+def mock_pa_model(pa_deg):
+    """Ground-truth PA dependence written into the mock response (see conftest)."""
+    pa_rad = np.deg2rad(2.0 * np.asarray(pa_deg, dtype=float))
+    return 100.0 + 10.0 * np.cos(pa_rad) + 5.0 * np.sin(pa_rad)
 
-    assert res.shape == (4,)
-    # Periodicity check (0 deg vs 360 deg)
-    assert np.isclose(res[0], res[3])
+
+def test_fourier_basis_is_180_periodic():
+    """The basis [1, cos 2psi, sin 2psi] must give identical values at 0 and 180 deg."""
+    basis = trunc_second_Fourier(np.array([0.0, 180.0]))
+    assert np.allclose(basis[0], basis[1])
 
 
 def test_pol_response_interpolation(mock_prsp_file):
-    """Verify PolResponse matrix sorting and grid point evaluation."""
-    pa_offset = 15.0
-    rsp = PolResponse(mock_prsp_file, pa_offset=pa_offset)
+    """Check the number of energies and SA bins, and that a grid evaluation is finite."""
+    rsp = PolResponse(mock_prsp_file, pa_offset=15.0)
 
     assert rsp.n_scattering_bins == 2
     assert len(rsp.ene_center) == 2
 
-    # Evaluate grid point for 50% polarization fraction and 45 deg angle
     grid_eval = rsp.evaluate_grid_point(pol_ang_val=45.0, pol_deg_val=50.0)
 
     # Expected output shape: (N_Energies, N_Scattering_Bins) -> (2, 2)
@@ -31,24 +31,73 @@ def test_pol_response_interpolation(mock_prsp_file):
 
 
 def test_pol_response_angle_sorted(mock_prsp_file):
-    """The response's pol_ang array must come out sorted ascending, since
-    evaluate_grid_point/harmonic fitting assumes a sorted grid."""
+    """The stored PA grid must be sorted ascending, as it is reordered when the file is read."""
     rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
 
     assert np.all(np.diff(rsp.pol_ang) >= 0)
 
 
+def test_fourier_coefficients_shape(mock_prsp_file):
+    """Coefficients are stored per (basis term, energy, scattering bin)."""
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+
+    assert rsp.fourier_coeff.shape == (3, rsp.nE, rsp.nSA)
+
+
+@pytest.mark.parametrize("pf", [0.0, 30.0, 50.0, 100.0])
+def test_0_and_180_deg_are_identical(mock_prsp_file, pf):
+    """Linear polarization response must satisfy R(0) == R(180) for any PF."""
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+
+    r0 = rsp.evaluate_grid_point(pol_ang_val=0.0, pol_deg_val=pf)
+    r180 = rsp.evaluate_grid_point(pol_ang_val=180.0, pol_deg_val=pf)
+    assert np.allclose(r0, r180, rtol=1e-10, atol=1e-10)
+
+
+def test_recovers_polarized_model_exactly(mock_prsp_file):
+    """With data generated from the basis, the fit is exact at an off-grid angle.
+
+    The mock matrix is stored as (scale, PA, offset); PolResponse transposes it so
+    that result[a, b] = scale[b] * (model(psi) + 20 * a).
+    """
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+
+    result = rsp.evaluate_grid_point(pol_ang_val=45.0, pol_deg_val=100.0)
+    model = mock_pa_model(45.0)
+    scale = np.array([1.0, 0.95])
+    expected = np.array(
+        [[scale[b] * (model + 20.0 * a) for b in range(2)] for a in range(2)]
+    )
+    assert np.allclose(result, expected, rtol=1e-5)
+
+
+def test_linear_in_polarization_fraction(mock_prsp_file):
+    """R(psi; PF) = PF * R_pol(psi) + (1 - PF) * R_unpol must be linear in PF."""
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+
+    r0 = rsp.evaluate_grid_point(pol_ang_val=60.0, pol_deg_val=0.0)
+    r100 = rsp.evaluate_grid_point(pol_ang_val=60.0, pol_deg_val=100.0)
+    r30 = rsp.evaluate_grid_point(pol_ang_val=60.0, pol_deg_val=30.0)
+    assert np.allclose(r30, 0.3 * r100 + 0.7 * r0)
+
+
 def test_pol_response_boundary_polarization(mock_prsp_file):
-    """Test PF = 0% (pure unpolarized matrix) and PF = 100% (pure polarized
-    matrix) evaluation at the boundaries."""
+    """PF = 0% gives the unpolarized matrix."""
     rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
 
     fully_unpolarized = rsp.evaluate_grid_point(pol_ang_val=45.0, pol_deg_val=0.0)
     assert np.allclose(fully_unpolarized, rsp.unpol_matrix)
 
-    fully_polarized = rsp.evaluate_grid_point(pol_ang_val=45.0, pol_deg_val=100.0)
-    expected = harmonic(45.0, rsp.const, rsp.ampl1, rsp.phi1, rsp.ampl2, rsp.phi2)
-    assert np.allclose(fully_polarized, expected)
+
+def test_duplicate_pa_angles_are_dropped(mock_prsp_factory):
+    """PA = 0 and PA = 180 map to the same angle; the duplicate is dropped, leaving 5 unique angles, and the fit is unchanged."""
+    base = PolResponse(mock_prsp_factory(), pa_offset=0.0)
+    dup = PolResponse(
+        mock_prsp_factory(pa_in=(0.0, 36.0, 72.0, 108.0, 144.0, 180.0)), pa_offset=0.0
+    )
+
+    assert dup.nPA == base.nPA == 5
+    assert np.allclose(dup.fourier_coeff, base.fourier_coeff)
 
 
 def test_pol_response_negative_pa_offset_wraps(mock_prsp_file):
