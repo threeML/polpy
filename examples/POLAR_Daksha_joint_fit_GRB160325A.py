@@ -156,13 +156,17 @@ datalist = DataList(*datalist_daksha, polar_data)
 for pl in datalist_daksha:
     pl.use_effective_area_correction()
 
-# wrapping for 180 period of the PA
-wrapped = [0] * len(combined_model.free_parameters)
-wrapped[-1] = 1
-
 # Setting up sampler and running bayes
 bayes = BayesianAnalysis(combined_model, datalist)
+
+# set sampler
 bayes.set_sampler("multinest")
+
+# wrapping for 180 period of the PA
+names = list(bayes.likelihood_model.free_parameters)
+wrapped = [int(n.endswith("polarization.angle")) for n in names]
+
+# init sampler
 bayes.sampler.setup(
     n_live_points=500,
     resume=False,
@@ -171,6 +175,8 @@ bayes.sampler.setup(
     wrapped_params=wrapped,
     chain_name="chains/synch_p2",
 )
+
+# sample
 bayes.sample()
 
 # get corner plots and save them
