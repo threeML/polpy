@@ -1,8 +1,11 @@
 import numpy as np
-from threeML.utils.OGIP.response import InstrumentResponse
 from astropy.io import fits
 from astropy.coordinates import SkyCoord
 import astropy.units as u
+
+from threeML.io.logging import setup_logger
+
+logger = setup_logger(__name__)
 
 
 class PolData(object):
@@ -37,7 +40,6 @@ class PolData(object):
         # extract pha and scattering angles
         pha = hdu_evt["POLEVENTS"].data.field("CHANNEL")
         scattering_angles = hdu_evt["POLEVENTS"].data.field("SABIN")
-        print("scattering angles :", scattering_angles)
 
         # get the dead time fraction
         dead_time_fraction = hdu_evt["POLEVENTS"].data.field("DEADFRAC")
@@ -151,7 +153,11 @@ class PolData(object):
         if phi < 0:
             phi += 2 * np.pi
 
-        print("theta, phi:", np.rad2deg(theta), np.rad2deg(phi))
+        # log the computed theta, phi for user info
+        logger.info(
+            f"local angles: theta = {np.rad2deg(theta):.4f} deg, "
+            f"phi = {np.rad2deg(phi):.4f} deg"
+        )
 
         # Matrix to go from IRF to ILTP frame
         # get the local north
