@@ -17,10 +17,12 @@ def test_poldata_initialization_and_masking(mock_pevt_file):
     assert len(data.pha) == 4
     assert np.all(data.pha >= 0)
 
-    # Check total masking (CHANNEL >= 0 AND SABIN != -1)
-    # Item at index 2 had bad channel, item at index 3 had bad SABIN (-1)
-    assert len(data.scattering_angles) == 3
+    # Scattering-angle masking uses SABIN only. Index 2 has a bad CHANNEL but a
+    # valid SABIN, so it is kept; index 3 has a bad SABIN (-1) and is dropped.
+    assert len(data.scattering_angles) == 4
     assert np.all(data.scattering_angles != -1)
+    np.testing.assert_array_equal(data.scattering_angles, [0, 5, 2, 10])
+    np.testing.assert_array_equal(data.scattering_angle_time, [10.0, 10.5, 11.0, 12.0])
 
 
 def test_poldata_pa_offset_calculation(mock_pevt_file):

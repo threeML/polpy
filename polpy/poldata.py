@@ -31,9 +31,8 @@ class PolData(object):
         self.n_channels = hdu_evt["POLEVENTS"].header["NCHANS"]
         self.n_scattering_bins = hdu_evt["POLEVENTS"].header["NSABINS"]
 
-        # get scattering binsize and define bin edges
-        scat_bin_size = 360 / self.n_scattering_bins
-        self.scattering_edges = np.arange(0, 360.1, scat_bin_size)
+        # scattering bin edges (used for plotting only)
+        self.scattering_edges = np.linspace(0, 360, self.n_scattering_bins + 1)
 
         # extract pha and scattering angles
         pha = hdu_evt["POLEVENTS"].data.field("CHANNEL")
@@ -46,18 +45,20 @@ class PolData(object):
         # get the arrival time, in SECOND
         time = (hdu_evt["POLEVENTS"].data.field("TIME")) - reference_time
 
-        # mask bad pha and scattering angles
+        # separate masks: the spectral path needs a valid CHANNEL, the
+        # polarization path needs a valid SABIN (CHANNEL is irrelevant there)
         pha_mask = pha >= 0
-        scat_angle_mask = scattering_angles != -1
-        total_mask = pha_mask & scat_angle_mask  # this should be looked into later
+        sa_mask = scattering_angles != -1
 
-        # clear the bad scattering angles angles and pha
+        # spectral data
         self.pha = pha[pha_mask]
         self.time = time[pha_mask]
         self.dead_time_fraction = dead_time_fraction[pha_mask]
-        self.scattering_angles = scattering_angles[total_mask]
-        self.scattering_angle_time = time[total_mask]
-        self.scattering_angle_dead_time_fraction = dead_time_fraction[total_mask]
+
+        # scattering-angle data
+        self.scattering_angles = scattering_angles[sa_mask]
+        self.scattering_angle_time = time[sa_mask]
+        self.scattering_angle_dead_time_fraction = dead_time_fraction[sa_mask]
 
         # read the instrument axis and source direction coordinates
         RA_X = hdu_evt["POLEVENTS"].header["RAX"] * u.deg
