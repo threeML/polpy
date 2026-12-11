@@ -202,3 +202,37 @@ def test_polarizationlike_display(mock_prsp_file):
     fig = plugin.display()
     assert isinstance(fig, plt.Figure)
     plt.close(fig)
+
+
+@pytest.mark.parametrize("index", [1.0, 2.0])
+def test_polarizationlike_bin_integrated_powerlaw(mock_prsp_file, index):
+    """Model counts integrate N(E) over each response energy bin.
+
+    Simpson's rule is exact for polynomials up to cubic order, so a power law
+    with integer index 1 or 2 must match the analytic per-bin integral.
+    """
+    obs = MockObservation()
+    bkg = MockBackground()
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+    plugin = PolarizationLike("test_pol", obs, bkg, rsp)
+
+    po = Powerlaw()
+    po.K.value = 1.0
+    po.piv.value = 1.0
+    po.index.value = index
+    pol = LinearPolarization(degree=30.0, angle=45.0)
+    plugin.set_model(
+        Model(PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol))
+    )
+
+    # analytic integral of (E/piv)^index over each bin, with piv = 1 and K = 1
+    lo, hi = rsp.ene_lo, rsp.ene_hi
+    fluence = (hi ** (index + 1) - lo ** (index + 1)) / (index + 1)
+    interp_rsp = rsp.evaluate_grid_point(
+        plugin._pol_angle.value, plugin._pol_degree.value
+    )
+    expected = (
+        plugin._nuisance_parameter.value * plugin._exposure * (fluence @ interp_rsp)
+    )
+
+    np.testing.assert_allclose(plugin._get_model_counts(), expected, rtol=1e-10)

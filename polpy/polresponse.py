@@ -35,8 +35,13 @@ class PolResponse(object):
         rspHDU = fits.open(self._rsp_file)
 
         # load energy bouds
-        self.ene_lo = rspHDU["INEBOUNDS"].data.field("ENERG_LO")
-        self.ene_hi = rspHDU["INEBOUNDS"].data.field("ENERG_HI")
+        # FITS columns are big-endian; convert to native float for numba-compiled models
+        self.ene_lo = np.asarray(
+            rspHDU["INEBOUNDS"].data.field("ENERG_LO"), dtype=float
+        )
+        self.ene_hi = np.asarray(
+            rspHDU["INEBOUNDS"].data.field("ENERG_HI"), dtype=float
+        )
 
         # energy centre
         self.ene_center = (self.ene_lo + self.ene_hi) / 2.0

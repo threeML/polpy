@@ -1,17 +1,13 @@
 import collections
-from contextlib import contextmanager
 
 import matplotlib.pyplot as plt
 import numpy as np
-
-from scipy.integrate import simpson
 from scipy import special
 
 from astromodels import Parameter, Uniform_prior
 from astromodels.core.model import Model
 from polpy.polresponse import PolResponse
 from threeML import PluginPrototype
-from threeML.utils.binner import Rebinner
 
 
 class PolarizationLike(PluginPrototype):
@@ -181,14 +177,26 @@ class PolarizationLike(PluginPrototype):
             self._pol_angle.value, self._pol_degree.value
         )
 
-        # get model flux and convole it with the interpolated rsp
-        energies = self._response.ene_center
-        model_flx = self._likelihood_model.get_point_source_fluxes(
-            0, energies, tag=self._tag
+        # get the fluxes at energy bin edges and center
+        flux_lo = self._likelihood_model.get_point_source_fluxes(
+            0, self._response.ene_lo, tag=self._tag
+        )
+        flux_mid = self._likelihood_model.get_point_source_fluxes(
+            0, self._response.ene_center, tag=self._tag
+        )
+        flux_hi = self._likelihood_model.get_point_source_fluxes(
+            0, self._response.ene_hi, tag=self._tag
         )
 
-        # integrate
-        model_rate = simpson(interp_rsp * model_flx[:, None], x=energies, axis=0)
+        # use simpsons 3 point rule to integrate N(E)dE from e_lo to e_i
+        flux_en = (
+            (self._response.ene_hi - self._response.ene_lo)
+            / 6.0
+            * (flux_lo + 4.0 * flux_mid + flux_hi)
+        )
+
+        # multiply by effective area and sum to get total rate
+        model_rate = flux_en @ interp_rsp
 
         return self._nuisance_parameter.value * self._exposure * model_rate
 
