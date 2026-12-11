@@ -224,6 +224,13 @@ class PolarizationLike(PluginPrototype):
 
         return self.get_log_like()
 
+    def get_number_of_data_points(self) -> int:
+        """This returns the number of data points that are used to evaluate the
+        likelihood.
+        """
+
+        return self._current_observed_counts.size
+
     def display(self):
         """
 
