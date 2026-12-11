@@ -233,49 +233,73 @@ class PolarizationLike(PluginPrototype):
 
     def display(self):
         """
-
-        Display the data and model
+        Display the data, the best-fit model and the residuals
         """
 
-        # obs counts + err
+        # bin edges (SA bins are contiguous) and bin centres / half-widths
+        edges = np.asarray(self._observation.edges, dtype=float)
+        centres = 0.5 * (edges[:-1] + edges[1:])
+        half_widths = 0.5 * np.diff(edges)
+
+        # observed counts with Poisson error
         obs_cnt = self._observed_counts
         obs_cnt_err = np.sqrt(obs_cnt)
 
-        # scaled bkg counts to source exposure + err
+        # background scaled to source exposure; use its own error, not sqrt(B)
         scaled_bkg_cnt = self._background_counts * self._scale
-        scaled_bkg_cnt_err = np.sqrt(self._background_counts) * self._scale
+        scaled_bkg_cnt_err = self._background_count_errors * self._scale
 
-        # source counts + err (rate)
+        # background-subtracted source counts and error
         source_cnt = obs_cnt - scaled_bkg_cnt
         source_cnt_err = np.sqrt(obs_cnt_err**2 + scaled_bkg_cnt_err**2)
 
-        # get model counts
+        # model counts per bin
         model_cnt = self._get_model_counts()
 
-        # plot
-        fig, ax = plt.subplots(1, 1, figsize=(8, 6))
+        # data/model panel above, residuals panel below
+        fig, (ax, ax_res) = plt.subplots(
+            2,
+            1,
+            figsize=(8, 8),
+            sharex=True,
+            gridspec_kw={"height_ratios": [3, 1]},
+        )
+
+        # data at bin centres, with the bin width as x error
         ax.errorbar(
-            self.scattering_boundaries[0],
+            centres,
             source_cnt,
+            xerr=half_widths,
             yerr=source_cnt_err,
-            fmt=".",
+            fmt="o",
+            ms=4,
             lw=1.5,
-            capsize=3,
+            capsize=0,
             label="Data",
             c="C4",
         )
+
+        # model drawn as a step through the bin centres
         ax.plot(
-            self.scattering_boundaries[0],
+            centres,
             model_cnt,
             ds="steps-mid",
             lw=1.4,
-            c="C3",
+            c="k",
+            ls="-",
+            zorder=5,
             label="Best-Fit Model",
         )
         ax.legend(fontsize=12, loc="best")
-        ax.set_xlabel("Scattering Angle (degrees)")
         ax.set_ylabel("Counts")
-        ax.set_xlim(xmin=-10)
+
+        # residuals in units of sigma
+        residuals = (source_cnt - model_cnt) / source_cnt_err
+        ax_res.errorbar(centres, residuals, xerr=half_widths, fmt="o", ms=4, c="C4")
+        ax_res.axhline(0, color="C3", lw=1.0)
+        ax_res.set_ylabel("Residual (σ)")
+        ax_res.set_xlabel("Scattering Angle (degrees)")
+
         fig.tight_layout()
 
         return fig
