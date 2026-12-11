@@ -4,7 +4,7 @@
 An example script which shows how to to jointly fit polarization data sets from two different
 instruments with POLAR and Daksha simulated data.
 
-The injected PA and PF values used for this example are 50 % and 117 degrees respectively.
+The injected PA and PF values used for this example are 117 degrees and 50 % respectively.
 
 """
 
@@ -107,7 +107,7 @@ for face in FACES:
     # append to datalist
     datalist_daksha.append(ts.to_polarizationlike())
 
-# Set spectral and polarization model (here spectrum is fixed)
+# Set spectral and polarization model (the means values are from the injected parameters, the prior bound allows for the MC stat noise)
 band = Band()
 
 band.xp.prior = Uniform_prior(lower_bound=100, upper_bound=500)
@@ -133,7 +133,7 @@ band.beta.value = -2.67
 # set up polarization model
 lp = LinearPolarization(50, 90)
 lp.angle.set_uninformative_prior(Uniform_prior)
-lp.degree.prior = Uniform_prior(lower_bound=0.1, upper_bound=100.0)
+lp.degree.prior = Uniform_prior(lower_bound=0.0, upper_bound=100.0)
 lp.angle.prior = Uniform_prior(lower_bound=0.0, upper_bound=180.0)
 
 # adding both component and defining the point source
