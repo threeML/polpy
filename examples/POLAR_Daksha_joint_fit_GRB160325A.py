@@ -147,6 +147,15 @@ combined_model = Model(ps)
 # NOTE: Can add spectral data list here if you want to do spectro-polarimetry. But right not we fix the spectrum
 datalist = DataList(*datalist_daksha, polar_data)
 
+# Cross-instrument normalization: each data set's effective_area_correction (treated as a nuisance parameter)
+# is fixed at 1 by default. If every instrument keeps it fixed, normalization
+# differences between instruments are absorbed into PF. Only one instrument should be
+# fixed as the reference, chosen by how well its calibration is known. Here POLAR is
+# taken as the reference (assumed well calibrated), so its constant stays fixed and the
+# Daksha constants are freed.
+for pl in datalist_daksha:
+    pl.use_effective_area_correction()
+
 # wrapping for 180 period of the PA
 wrapped = [0] * len(combined_model.free_parameters)
 wrapped[-1] = 1
