@@ -121,10 +121,125 @@ def test_polarizationlike_fixed_polarization_parameters(mock_prsp_file):
     assert np.isfinite(plugin.get_log_like())
 
 
+def test_log_like_zero_observed_counts(mock_prsp_file):
+    """get_log_like() stays finite with zero observed counts in a bin."""
+
+    class ZeroObservation(MockObservation):
+        def __init__(self):
+            super().__init__()
+            self.counts = np.array([0, 120])
+
+    obs = ZeroObservation()
+    bkg = MockBackground()
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+    plugin = PolarizationLike("test_pol", obs, bkg, rsp)
+
+    po = Powerlaw()
+    pol = LinearPolarization(degree=10.0, angle=20.0)
+    src = PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol)
+    plugin.set_model(Model(src))
+
+    log_like = plugin.get_log_like()
+    assert np.isfinite(log_like)
+
+
+def test_log_like_nonpositive_or_nonfinite_model(mock_prsp_file):
+    """get_log_like() returns -inf, never NaN, when model counts are 0, negative or non-finite."""
+
+    class ZeroObservation(MockObservation):
+        def __init__(self):
+            super().__init__()
+            self.counts = np.array([0, 0])
+
+    class ZeroBackground(MockBackground):
+        def __init__(self):
+            super().__init__()
+            self.counts = np.array([0, 0])
+            self.count_errors = np.array([0.0, 0.0])
+
+    obs = ZeroObservation()
+    bkg = ZeroBackground()
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+    plugin = PolarizationLike("test_pol", obs, bkg, rsp)
+
+    po = Powerlaw()
+    pol = LinearPolarization(degree=0.0, angle=0.0)
+    src = PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol)
+    plugin.set_model(Model(src))
+    plugin._exposure = 0.0
+
+    # obs == 0 and model_counts == 0 -> finite (0.0), not NaN
+    log_like = plugin.get_log_like()
+    assert np.isfinite(log_like)
+    assert log_like == pytest.approx(0.0)
+
+    # obs > 0 and model_counts == 0 -> -inf, not NaN
+    plugin._current_observed_counts = np.array([10, 0])
+    assert plugin.get_log_like() == -np.inf
+
+    # model_counts < 0 -> -inf, not NaN
+    plugin._current_background_counts = np.array([-1.0, 0.0])
+    assert plugin.get_log_like() == -np.inf
+
+    # non-finite model_counts -> -inf, not NaN
+    plugin._current_background_counts = np.array([np.nan, 0.0])
+    assert plugin.get_log_like() == -np.inf
+
+
 def test_polarizationlike_display(mock_prsp_file):
     """Verify that display() returns a valid Matplotlib Figure object."""
     obs = MockObservation()
     bkg = MockBackground()
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+    plugin = PolarizationLike("test_pol", obs, bkg, rsp)
+
+    po = Powerlaw()
+    pol = LinearPolarization(degree=10.0, angle=20.0)
+    src = PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol)
+    plugin.set_model(Model(src))
+
+    fig = plugin.display()
+    assert isinstance(fig, plt.Figure)
+
+    # the model step must cover the full bin widths, not just the bin centres
+    model_patch = [p for p in fig.axes[0].patches if p.get_label() == "Best-Fit Model"]
+    assert len(model_patch) == 1
+    model_edges = model_patch[0].get_data().edges
+    np.testing.assert_allclose(model_edges, obs.edges)
+    plt.close(fig)
+
+
+def test_polarizationlike_display_zero_error_bin_residuals_finite(mock_prsp_file):
+    """Residuals stay finite when a bin has zero source and background error."""
+    obs = MockObservation()
+    obs.counts = np.array([0, 120])
+    bkg = MockBackground()
+    bkg.counts = np.array([0, 25])
+    bkg.count_errors = np.array([0.0, 5.0])
+    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
+    plugin = PolarizationLike("test_pol", obs, bkg, rsp)
+
+    po = Powerlaw()
+    pol = LinearPolarization(degree=10.0, angle=20.0)
+    src = PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol)
+    plugin.set_model(Model(src))
+
+    fig = plugin.display()
+    residuals = fig.axes[1].lines[0].get_ydata()
+    assert np.all(np.isfinite(residuals))
+    plt.close(fig)
+
+
+def test_polarizationlike_display_poisson_background(mock_prsp_file):
+    """display() works with a Poisson (measured) background, where count_errors is None."""
+
+    class MockPoissonBackground(MockBackground):
+        def __init__(self):
+            super().__init__()
+            self.count_errors = None
+
+    obs = MockObservation()
+    bkg = MockPoissonBackground()
     rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
     plugin = PolarizationLike("test_pol", obs, bkg, rsp)
 

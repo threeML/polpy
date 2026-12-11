@@ -262,7 +262,10 @@ class PolarizationLike(PluginPrototype):
 
         # background scaled to source exposure; use its own error, not sqrt(B)
         scaled_bkg_cnt = self._background_counts * self._scale
-        scaled_bkg_cnt_err = self._background_count_errors * self._scale
+        if self._background_count_errors is None:  # Poisson (measured) background
+            scaled_bkg_cnt_err = np.sqrt(self._background_counts) * self._scale
+        else:  # polynomial background
+            scaled_bkg_cnt_err = self._background_count_errors * self._scale
 
         # background-subtracted source counts and error
         source_cnt = obs_cnt - scaled_bkg_cnt
@@ -294,14 +297,12 @@ class PolarizationLike(PluginPrototype):
             c="C4",
         )
 
-        # model drawn as a step through the bin centres
-        ax.plot(
-            centres,
+        # model drawn as a step over the full bin widths
+        ax.stairs(
             model_cnt,
-            ds="steps-mid",
+            edges,
             lw=1.4,
-            c="k",
-            ls="-",
+            color="k",
             zorder=5,
             label="Best-Fit Model",
         )
@@ -309,7 +310,12 @@ class PolarizationLike(PluginPrototype):
         ax.set_ylabel("Counts")
 
         # residuals in units of sigma
-        residuals = (source_cnt - model_cnt) / source_cnt_err
+        residuals = np.divide(
+            source_cnt - model_cnt,
+            source_cnt_err,
+            out=np.zeros_like(model_cnt, dtype=float),
+            where=source_cnt_err > 0,
+        )
         ax_res.errorbar(centres, residuals, xerr=half_widths, fmt="o", ms=4, c="C4")
         ax_res.axhline(0, color="C3", lw=1.0)
         ax_res.set_ylabel("Residual (σ)")

@@ -107,7 +107,8 @@ for face in FACES:
     # append to datalist
     datalist_daksha.append(ts.to_polarizationlike())
 
-# Set spectral and polarization model (the means values are from the injected parameters, the prior bound allows for the MC stat noise)
+# Set spectral and polarization model (the mean values are from the injected parameters;
+# the prior bounds allows for the MC statistical noise)
 band = Band()
 
 band.xp.prior = Uniform_prior(lower_bound=100, upper_bound=500)
@@ -144,7 +145,8 @@ ps = PointSource("GRB160325A", 0, 0, components=[sc])
 combined_model = Model(ps)
 
 # create the total polarization data list.
-# NOTE: Can add spectral data list here if you want to do spectro-polarimetry. But right not we fix the spectrum
+# NOTE: Spectral data lists can be added here for spectro-polarimetry;
+# here the spectrum is constrained by the polarization data alone (priors above).
 datalist = DataList(*datalist_daksha, polar_data)
 
 # Cross-instrument normalization: each data set's effective_area_correction (treated as a nuisance parameter)
