@@ -10,7 +10,7 @@ Left panel : celestial (RA-Dec / J2000) frame [brown] and the Instrument
              Reference Frame (IRF) [pink], both centred on the sphere origin
              (satellite-centric); the source S [dashed red] at (alpha, delta);
              the IAU tangent-plane frame [green] at the source, with
-             N_IAU pointing towards +Z_J2000 and the frame z-axis along +S.
+             N_IAU pointing towards +Z_J2000 and the frame z-axis along -S.
 
 Right panel: the same sphere drawn in the IRF [pink]; the source S at
              (theta, phi) -- theta measured from the +Z_IRF pole; the LTP
@@ -81,9 +81,7 @@ def tangent_frame(r, zref):
 
     e points towards increasing azimuth ('east'), n towards the zref pole.
     Note n x e = -r for both frames: in the tangent plane the IAU and LTP
-    frames are identically oriented; they differ in the choice of third
-    axis (+S for IAU -> left-handed triple, D = -S for LTP -> right-handed
-    NED triple).
+    frames are identically oriented with just an offset.
     """
     e = np.cross(zref, r)
     e = e / np.linalg.norm(e)
@@ -415,7 +413,7 @@ arrow3(ax, [0, 0, 0], SRCLEN * r_J, C_SRC, ls="--", lw=1.5)
 ax.plot(*VIEW.P(r_J)[0], "o", color="black", ms=3, zorder=9)
 label3(ax, SRCLEN * r_J, r"$S\,(\alpha,\delta)$", C_SRC, dx=0.12, dy=0.05, fs=13.5)
 
-# IAU tangent frame at the source (green); its z-axis is +S itself
+# IAU tangent frame at the source (green); its z-axis is -S itself
 P = r_J
 arrow3(ax, P, P + (TLEN + 0.1) * nIAU_J, C_IAU, lw=1.5, zorder=7)
 arrow3(ax, P, P + (TLEN + 0.1) * eIAU_J, C_IAU, lw=1.5, zorder=7)
