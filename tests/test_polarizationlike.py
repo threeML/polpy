@@ -63,7 +63,7 @@ def test_polarizationlike_shape_mismatch_raises(mock_prsp_file):
     bkg = MockBackground()
     rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError):
         PolarizationLike("test_pol", obs, bkg, rsp)
 
 

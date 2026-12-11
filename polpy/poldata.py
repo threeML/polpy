@@ -80,6 +80,9 @@ class PolData(object):
         # define the source axis vector
         self._S = SkyCoord(RA_S, Dec_S, frame="icrs", obstime="J2000")
 
+        # finally close the fits file
+        hdu_evt.close()
+
     def get_pa_offset(self) -> float:
         """Compute the polarisation angle offset between local tangent frame and the X (North) axis of the IAU
         frame for *this* instrument.

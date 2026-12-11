@@ -4,10 +4,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy import special
 
+from threeML import PluginPrototype
+from threeML.io.logging import setup_logger
+
 from astromodels import Parameter, Uniform_prior
 from astromodels.core.model import Model
+
 from polpy.polresponse import PolResponse
-from threeML import PluginPrototype
+
+logger = setup_logger(__name__)
 
 
 class PolarizationLike(PluginPrototype):
@@ -23,9 +28,9 @@ class PolarizationLike(PluginPrototype):
         over the scattering angle bins to allow for spectral + polarization analysis.
 
         :param name: The name of the plugin
-        :param observation: The POLAR observation file
-        :param background: The POLAR background file
-        :param response: The POLAR polarization response
+        :param observation: The observation file
+        :param background: The background file
+        :param response: The polarization response
 
         :param verbose:
 
@@ -50,8 +55,12 @@ class PolarizationLike(PluginPrototype):
         # verbose check
         self._verbose = verbose
 
-        # now do some double checks
-        assert len(self._observed_counts) == len(self._background_counts)
+        # observed and background counts must have the same number of bins
+        if len(self._observed_counts) != len(self._background_counts):
+            raise ValueError(
+                "observed counts and background counts must have the same length, "
+                f"got {len(self._observed_counts)} and {len(self._background_counts)}"
+            )
 
         self._n_synthetic_datasets = 0
 
@@ -81,14 +90,20 @@ class PolarizationLike(PluginPrototype):
         self._current_background_count_errors = self._background_count_errors
 
         # we can either attach or build a response
-        assert isinstance(response, PolResponse), "The response must be a PolResponse"
+        if not isinstance(response, PolResponse):
+            raise TypeError(
+                f"response must be a PolResponse, got {type(response).__name__}"
+            )
 
         self._response = response
 
         # we also make sure the lengths match up here
-        assert self._response.n_scattering_bins == len(
-            self._observation.counts
-        ), "observation counts shape does not agree with response shape"
+        if self._response.n_scattering_bins != len(self._observation.counts):
+            raise ValueError(
+                "observation counts shape does not agree with response shape: "
+                f"{len(self._observation.counts)} observed bins vs "
+                f"{self._response.n_scattering_bins} response scattering bins"
+            )
 
     def use_effective_area_correction(self, lower=0.5, upper=1.5):
         """
@@ -105,7 +120,7 @@ class PolarizationLike(PluginPrototype):
             lower_bound=lower, upper_bound=upper
         )
         if self._verbose:
-            print("Using effective area correction")
+            logger.info("Using effective area correction")
 
     def fix_effective_area_correction(self, value=1):
         """
@@ -129,7 +144,7 @@ class PolarizationLike(PluginPrototype):
         self._nuisance_parameter.value = value
 
         if self._verbose:
-            print("Fixing effective area correction")
+            logger.info("Fixing effective area correction")
 
     @property
     def effective_area_correction(self):
@@ -307,7 +322,7 @@ class PolarizationLike(PluginPrototype):
     @property
     def scattering_boundaries(self):
         """
-        Energy boundaries of channels currently in use (rebinned, if a rebinner is active)
+        Scattering boundaries of channels currently in use (rebinned, if a rebinner is active)
 
         :return: (sa_min, sa_max)
         """

@@ -84,6 +84,9 @@ class PolResponse(object):
         # pre interpolate the response for fitting
         self._interpolate_rsp()
 
+        # finally close the fits
+        rspHDU.close()
+
     def _interpolate_rsp(self):
         """Fit the polarized templates in the basis [1, cos 2psi, sin 2psi].
 
