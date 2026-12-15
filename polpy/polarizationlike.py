@@ -258,16 +258,9 @@ class PolarizationLike(PluginPrototype):
         obs_cnt = self._observed_counts
         obs_cnt_err = np.sqrt(obs_cnt)
 
-        # background counts already match the source exposure; use its own error, not sqrt(B)
-        scaled_bkg_cnt = self._background_counts
-        if self._background_count_errors is None:  # Poisson (measured) background
-            scaled_bkg_cnt_err = np.sqrt(self._background_counts)
-        else:  # polynomial background
-            scaled_bkg_cnt_err = self._background_count_errors
-
         # background-subtracted source counts and error
-        source_cnt = obs_cnt - scaled_bkg_cnt
-        source_cnt_err = np.sqrt(obs_cnt_err**2 + scaled_bkg_cnt_err**2)
+        source_cnt = obs_cnt - self._background_counts
+        source_cnt_err = np.sqrt(obs_cnt_err**2 + self._background_count_errors**2)
 
         # model counts per bin
         model_cnt = self._get_model_counts()

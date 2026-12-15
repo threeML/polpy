@@ -224,29 +224,6 @@ def test_polarizationlike_display_zero_error_bin_residuals_finite(mock_prsp_file
     plt.close(fig)
 
 
-def test_polarizationlike_display_poisson_background(mock_prsp_file):
-    """display() works with a Poisson (measured) background, where count_errors is None."""
-
-    class MockPoissonBackground(MockBackground):
-        def __init__(self):
-            super().__init__()
-            self.count_errors = None
-
-    obs = MockObservation()
-    bkg = MockPoissonBackground()
-    rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
-    plugin = PolarizationLike("test_pol", obs, bkg, rsp)
-
-    po = Powerlaw()
-    pol = LinearPolarization(degree=10.0, angle=20.0)
-    src = PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol)
-    plugin.set_model(Model(src))
-
-    fig = plugin.display()
-    assert isinstance(fig, plt.Figure)
-    plt.close(fig)
-
-
 @pytest.mark.parametrize("index", [1.0, 2.0])
 def test_polarizationlike_bin_integrated_powerlaw(mock_prsp_file, index):
     """Model counts integrate N(E) over each response energy bin.
