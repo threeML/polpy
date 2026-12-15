@@ -144,46 +144,40 @@ def test_log_like_zero_observed_counts(mock_prsp_file):
 
 
 def test_log_like_nonpositive_or_nonfinite_model(mock_prsp_file):
-    """get_log_like() returns -inf, never NaN, when model counts are 0, negative or non-finite."""
+    """get_log_like() returns -inf, never NaN, when the model counts are negative or non-finite.
 
-    class ZeroObservation(MockObservation):
-        def __init__(self):
-            super().__init__()
-            self.counts = np.array([0, 0])
+    The background is left valid (positive, finite errors) so that only the model
+    guard can produce -inf.
+    """
 
-    class ZeroBackground(MockBackground):
-        def __init__(self):
-            super().__init__()
-            self.counts = np.array([0, 0])
-            self.count_errors = np.array([0.0, 0.0])
-
-    obs = ZeroObservation()
-    bkg = ZeroBackground()
+    obs = MockObservation()
+    bkg = MockBackground()
     rsp = PolResponse(mock_prsp_file, pa_offset=0.0)
     plugin = PolarizationLike("test_pol", obs, bkg, rsp)
 
     po = Powerlaw()
-    pol = LinearPolarization(degree=0.0, angle=0.0)
+    pol = LinearPolarization(degree=10.0, angle=20.0)
     src = PointSource("src", 0.0, 0.0, spectral_shape=po, polarization=pol)
     plugin.set_model(Model(src))
-    plugin._exposure = 0.0
 
-    # obs == 0 and model_counts == 0 -> finite (0.0), not NaN
-    log_like = plugin.get_log_like()
-    assert np.isfinite(log_like)
-    assert log_like == pytest.approx(0.0)
+    # valid model: finite log-likelihood
+    assert np.isfinite(plugin.get_log_like())
+    assert np.all(plugin._get_model_counts() > 0)
 
-    # obs > 0 and model_counts == 0 -> -inf, not NaN
-    plugin._current_observed_counts = np.array([10, 0])
+    bkg_before = plugin._current_background_counts.copy()
+
+    # negative model counts -> -inf
+    plugin._exposure = -10.0
+    assert np.any(plugin._get_model_counts() < 0)
     assert plugin.get_log_like() == -np.inf
 
-    # model_counts < 0 -> -inf, not NaN
-    plugin._current_background_counts = np.array([-1.0, 0.0])
+    # NaN model counts -> -inf, not NaN
+    plugin._exposure = np.nan
+    assert not np.all(np.isfinite(plugin._get_model_counts()))
     assert plugin.get_log_like() == -np.inf
 
-    # non-finite model_counts -> -inf, not NaN
-    plugin._current_background_counts = np.array([np.nan, 0.0])
-    assert plugin.get_log_like() == -np.inf
+    # the background was not what triggered the guard
+    np.testing.assert_array_equal(plugin._current_background_counts, bkg_before)
 
 
 def test_polarizationlike_display(mock_prsp_file):

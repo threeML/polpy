@@ -2,10 +2,12 @@ import collections
 
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy import special
 
 from threeML import PluginPrototype
 from threeML.io.logging import setup_logger
+from threeML.utils.statistics.likelihood_functions import (
+    poisson_observed_gaussian_background,
+)
 
 from astromodels import Parameter, Uniform_prior
 from astromodels.core.model import Model
@@ -43,7 +45,6 @@ class PolarizationLike(PluginPrototype):
         self._observed_counts = observation.counts.astype(np.int64)
         self._background_counts = background.counts
         self._background_count_errors = background.count_errors
-        self._scale = observation.exposure / background.exposure
         self._exposure = observation.exposure
         self._background_exposure = background.exposure
 
@@ -219,18 +220,15 @@ class PolarizationLike(PluginPrototype):
 
         model_counts = self._get_model_counts()
 
-        model_counts += self._current_background_counts * self._scale
-
+        # return inf if model counts are unphysical.
         if np.any(model_counts < 0) or not np.all(np.isfinite(model_counts)):
             return -np.inf
 
-        loglike = -(
-            model_counts
-            - self._current_observed_counts
-            + special.xlogy(
-                self._current_observed_counts, self._current_observed_counts
-            )
-            - special.xlogy(self._current_observed_counts, model_counts)
+        loglike, _ = poisson_observed_gaussian_background(
+            self._current_observed_counts,
+            self._current_background_counts,
+            self._current_background_count_errors,
+            model_counts,
         )
 
         return np.sum(loglike)
@@ -260,12 +258,12 @@ class PolarizationLike(PluginPrototype):
         obs_cnt = self._observed_counts
         obs_cnt_err = np.sqrt(obs_cnt)
 
-        # background scaled to source exposure; use its own error, not sqrt(B)
-        scaled_bkg_cnt = self._background_counts * self._scale
+        # background counts already match the source exposure; use its own error, not sqrt(B)
+        scaled_bkg_cnt = self._background_counts
         if self._background_count_errors is None:  # Poisson (measured) background
-            scaled_bkg_cnt_err = np.sqrt(self._background_counts) * self._scale
+            scaled_bkg_cnt_err = np.sqrt(self._background_counts)
         else:  # polynomial background
-            scaled_bkg_cnt_err = self._background_count_errors * self._scale
+            scaled_bkg_cnt_err = self._background_count_errors
 
         # background-subtracted source counts and error
         source_cnt = obs_cnt - scaled_bkg_cnt
